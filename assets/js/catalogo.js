@@ -8,6 +8,45 @@
 const RUTA_DATOS = 'assets/data/productos.json';
 
 /**
+ * Dimensiones reales de las fotos de producto (verificadas en el repo).
+ * Se usan para el width/height del <img> y evitar el salto de diseño
+ * al cargar. Las versiones WebP -370/-740 se generan desde el JPG original.
+ */
+const DIMENSIONES_IMAGEN = {
+  'assets/img/productos/blusa-flores-multicolor.jpg': [1100, 1375],
+  'assets/img/productos/blusa-hibiscus.jpg': [1100, 1100],
+  'assets/img/productos/camisa-bordada-hombre.jpg': [1024, 1536],
+  'assets/img/productos/conjunto-falda-blusa.jpg': [1100, 1375],
+  'assets/img/productos/conjunto-tradicional-azul.jpg': [1023, 1537],
+  'assets/img/productos/tira-azul.jpg': [1100, 1375],
+  'assets/img/productos/tira-floral-crema.jpg': [1100, 1375],
+  'assets/img/productos/tira-hibiscus-negro.jpg': [1100, 1375],
+  'assets/img/productos/tira-magenta.jpg': [1100, 1375],
+  'assets/img/productos/tira-roja-clasica.jpg': [1100, 1375],
+  'assets/img/productos/tira-tropical.jpg': [1100, 1375],
+};
+
+function rutaWebp(rutaJpg, ancho) {
+  return rutaJpg.replace(/\.jpg$/, `-${ancho}.webp`);
+}
+
+/**
+ * <picture> con WebP (370w/740w) y el JPG original como respaldo.
+ * sizes refleja la rejilla: 1 columna en móvil, 2 a partir de 640px,
+ * 3 a partir de 960px (ver assets/css/style.css).
+ */
+function imagenProductoHTML(producto) {
+  const [ancho, alto] = DIMENSIONES_IMAGEN[producto.imagen] || [1100, 1375];
+  const alt = `${producto.nombre}, bordado artesanal en punto de lomillo, hecho a mano en Tabasco`;
+  return `
+    <picture>
+      <source type="image/webp" srcset="${rutaWebp(producto.imagen, 370)} 370w, ${rutaWebp(producto.imagen, 740)} 740w" sizes="(max-width: 639px) 100vw, (max-width: 959px) 50vw, 370px" />
+      <img src="${producto.imagen}" alt="${alt}" width="${ancho}" height="${alto}" loading="lazy" decoding="async" />
+    </picture>
+  `;
+}
+
+/**
  * Si "hojaCalculoCSV" viene definido en productos.json, se espera un Google Sheet
  * publicado en la web como CSV (Archivo > Compartir > Publicar en la web > CSV)
  * con columnas: id, precio, unidad, disponible, y una columna "precio_<talla>"
@@ -194,6 +233,8 @@ function actualizarPrecioMostrado(card, producto) {
     const puntadaFija = producto.puntadasDisponibles[0];
     const precioPorMetro = puntadaFija * producto.precioPorPuntada;
 
+    elementoPrecio.innerHTML = `${formatoMXN(precioPorMetro)} <span>/ metro (${puntadaFija} puntadas)</span>`;
+
     return {
       puntada: puntadaFija,
       precioPorMetro,
@@ -222,6 +263,10 @@ function actualizarPrecioMostrado(card, producto) {
     };
   }
 
+  elementoPrecio.innerHTML = producto.precio
+    ? `$${producto.precio.toLocaleString('es-MX')} MXN <span>/ ${producto.unidad || 'pieza'}</span>`
+    : 'Consultar precio';
+
   return { resumen: producto.precio ? `${formatoMXN(producto.precio)} / ${producto.unidad || 'pieza'}` : 'Consultar precio' };
 }
 
@@ -238,7 +283,7 @@ function crearTarjetaProducto(producto, numeroWhatsapp, likesScriptURL) {
 
   card.innerHTML = `
     <div class="producto-card__imagen">
-      <img src="${producto.imagen}" alt="${producto.nombre}, bordado artesanal en punto de lomillo, hecho a mano en Tabasco" loading="lazy" />
+      ${imagenProductoHTML(producto)}
     </div>
     <div class="producto-card__cuerpo">
       <p class="producto-card__categoria">Bordado artesanal · Hecho a mano</p>
@@ -261,6 +306,10 @@ function crearTarjetaProducto(producto, numeroWhatsapp, likesScriptURL) {
 
   const refrescarPrecio = () => actualizarPrecioMostrado(card, producto);
   refrescarPrecio();
+
+  // Lo usa la actualización en segundo plano (hoja de cálculo / likes)
+  // para refrescar el precio en su lugar sin re-renderizar la tarjeta.
+  card._refrescarPrecio = refrescarPrecio;
 
   card.querySelectorAll('[data-rol="talla"], [data-rol="puntada"], [data-rol="metros"]').forEach((control) => {
     control.addEventListener('change', refrescarPrecio);
@@ -392,66 +441,136 @@ function inyectarDatosEstructuradosProductos(productos) {
 
   if (!items.length) return;
 
+  // Se vuelve a inyectar cuando llega la hoja de cálculo: reemplaza
+  // el bloque anterior para no duplicar los datos estructurados.
+  document.getElementById('datos-estructurados-productos')?.remove();
+
   const script = document.createElement('script');
+  script.id = 'datos-estructurados-productos';
   script.type = 'application/ld+json';
   script.textContent = JSON.stringify(items);
   document.head.appendChild(script);
+}
+
+/**
+ * Actualiza UNA tarjeta ya pintada con los datos que llegan en segundo
+ * plano (hoja de cálculo + likes). Solo toca precio, disponibilidad,
+ * tarifa por puntada y conteo de likes: no re-renderiza la tarjeta ni
+ * recarga la imagen. La hoja sigue siendo la fuente de precios por
+ * talla, disponibilidad y tarifa por puntada.
+ */
+function actualizarTarjetaConDatosExternos(card, producto, override, tarifaPuntada, likes) {
+  if (!card) return;
+
+  if (override.precio != null) producto.precio = override.precio;
+  if (override.unidad) producto.unidad = override.unidad;
+  if (override.disponible !== undefined) {
+    producto.disponible = override.disponible;
+    card.classList.toggle('producto-card--agotado', override.disponible === false);
+  }
+  if (override.preciosPorTalla && Object.keys(override.preciosPorTalla).length) {
+    producto.preciosPorTalla = override.preciosPorTalla;
+    // Las opciones de talla se crearon con "(consultar)" si no había
+    // precio local: quítalo ahora que la hoja trae el precio real.
+    const select = card.querySelector('[data-rol="talla"]');
+    if (select) {
+      select.querySelectorAll('option').forEach((opcion) => {
+        const tienePrecio = producto.preciosPorTalla[normalizarClaveTalla(opcion.value)] != null;
+        opcion.textContent = opcion.value + (tienePrecio ? '' : ' (consultar)');
+      });
+    }
+  }
+  if (tarifaPuntada != null) producto.precioPorPuntada = tarifaPuntada;
+
+  if (typeof card._refrescarPrecio === 'function') card._refrescarPrecio();
+
+  const botonLike = card.querySelector('.boton-corazon');
+  if (botonLike && typeof botonLike._actualizarConteo === 'function') {
+    botonLike._actualizarConteo(likes || 0);
+  }
 }
 
 async function iniciarCatalogo() {
   const contenedorTabs = document.querySelector('[data-catalogo-tabs]');
   const grid = document.querySelector('[data-catalogo-grid]');
 
-  if (!contenedorTabs || !grid) return;
+  if (!contenedorTabs || !grid || grid.dataset.catalogoIniciado) return;
 
+  // 1) Pintar el catálogo DE INMEDIATO con los datos locales de
+  // productos.json: no se espera a Google Sheets ni a los likes.
+  // Los productos por talla no traen precio local y muestran
+  // "Consultar precio" hasta que llegue la hoja; el conjunto de gala
+  // ($6,000) y las tiras por puntada (tarifa por defecto) ya salen
+  // con su precio correcto desde el inicio.
+  let datos;
   try {
     const respuesta = await fetch(RUTA_DATOS);
     if (!respuesta.ok) throw new Error('No se pudo cargar el catálogo.');
-    const datos = await respuesta.json();
+    datos = await respuesta.json();
+  } catch (error) {
+    grid.innerHTML = '<p>No se pudo cargar el catálogo en este momento. Escríbenos por WhatsApp para conocer los productos disponibles.</p>';
+    console.error(error);
+    return;
+  }
+  // Evita pintar el catálogo dos veces si el script se ejecuta de nuevo.
+  grid.dataset.catalogoIniciado = 'true';
 
+  const tarifaLocal = datos.precioPorPuntadaDefault ?? 22;
+  const productos = datos.productos.map((producto) => ({
+    ...producto,
+    preciosPorTalla: producto.preciosPorTalla || {},
+    precioPorPuntada: tarifaLocal,
+    likes: 0,
+  }));
+
+  datos.categorias.forEach((categoria, indice) => {
+    const tab = crearTab(categoria, indice === 0);
+    tab.addEventListener('click', () => {
+      contenedorTabs.querySelectorAll('.catalogo__tab').forEach((t) => t.setAttribute('aria-selected', 'false'));
+      tab.setAttribute('aria-selected', 'true');
+      filtrarGrid(grid, categoria.id);
+    });
+    contenedorTabs.appendChild(tab);
+  });
+
+  const tarjetasPorId = {};
+  productos.forEach((producto) => {
+    const card = crearTarjetaProducto(producto, datos.whatsapp, datos.likesScriptURL);
+    tarjetasPorId[producto.id] = card;
+    grid.appendChild(card);
+  });
+
+  if (datos.categorias[0]) {
+    filtrarGrid(grid, datos.categorias[0].id);
+  }
+
+  inyectarDatosEstructuradosProductos(productos);
+
+  window.dispatchEvent(new Event('catalogo:listo'));
+
+  // 2) En segundo plano, la hoja de cálculo y los likes: actualizan
+  // solo precio/disponibilidad/tarifa/likes en su lugar, sin
+  // re-renderizar las tarjetas ni recargar las imágenes. Si la hoja
+  // o el script tardan o fallan, el catálogo ya está visible con los
+  // datos locales (el respaldo de siempre).
+  try {
     const [{ productos: preciosHoja, precioPorPuntada }, conteosLikes] = await Promise.all([
       obtenerDatosDesdeHoja(datos.hojaCalculoCSV),
       obtenerConteosDesdeScript(datos.likesScriptURL),
     ]);
-    const tarifaPuntada = precioPorPuntada ?? datos.precioPorPuntadaDefault ?? 22;
-
-    datos.productos = datos.productos.map((producto) => {
-      const override = preciosHoja[producto.id] || {};
-      return {
-        ...producto,
-        precio: override.precio ?? producto.precio ?? null,
-        unidad: override.unidad || producto.unidad,
-        disponible: override.disponible,
-        preciosPorTalla: override.preciosPorTalla || {},
-        precioPorPuntada: tarifaPuntada,
-        likes: conteosLikes[producto.id] || 0,
-      };
+    const tarifaHoja = precioPorPuntada ?? tarifaLocal;
+    productos.forEach((producto) => {
+      actualizarTarjetaConDatosExternos(
+        tarjetasPorId[producto.id],
+        producto,
+        preciosHoja[producto.id] || {},
+        tarifaHoja,
+        conteosLikes[producto.id] || 0
+      );
     });
-
-    datos.categorias.forEach((categoria, indice) => {
-      const tab = crearTab(categoria, indice === 0);
-      tab.addEventListener('click', () => {
-        contenedorTabs.querySelectorAll('.catalogo__tab').forEach((t) => t.setAttribute('aria-selected', 'false'));
-        tab.setAttribute('aria-selected', 'true');
-        filtrarGrid(grid, categoria.id);
-      });
-      contenedorTabs.appendChild(tab);
-    });
-
-    datos.productos.forEach((producto) => {
-      grid.appendChild(crearTarjetaProducto(producto, datos.whatsapp, datos.likesScriptURL));
-    });
-
-    if (datos.categorias[0]) {
-      filtrarGrid(grid, datos.categorias[0].id);
-    }
-
-    inyectarDatosEstructuradosProductos(datos.productos);
-
-    window.dispatchEvent(new Event('catalogo:listo'));
+    inyectarDatosEstructuradosProductos(productos);
   } catch (error) {
-    grid.innerHTML = '<p>No se pudo cargar el catálogo en este momento. Escríbenos por WhatsApp para conocer los productos disponibles.</p>';
-    console.error(error);
+    console.error('No se pudieron actualizar los datos externos del catálogo:', error);
   }
 }
 

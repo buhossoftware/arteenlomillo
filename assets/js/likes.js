@@ -86,6 +86,16 @@ function agregarBotonLike(contenedorImagen, id, conteoInicial, scriptURL) {
   boton.setAttribute('aria-label', 'Me gusta este producto');
   boton.innerHTML = `${crearIconoCorazon()}<span data-rol="like-contador">${conteo}</span>`;
 
+  // Permite que catalogo.js actualice el conteo cuando llegan los likes
+  // compartidos en segundo plano, sin recrear el botón ni perder el
+  // estado local (si el visitante ya dio like, el POST de enviarLike
+  // confirma el total y lo corrige después).
+  boton._actualizarConteo = (nuevo) => {
+    conteo = nuevo;
+    const contador = boton.querySelector('[data-rol="like-contador"]');
+    if (contador) contador.textContent = conteo;
+  };
+
   boton.addEventListener('click', async () => {
     const nuevoEstado = !boton.classList.contains('boton-corazon--activo');
     boton.classList.toggle('boton-corazon--activo', nuevoEstado);
