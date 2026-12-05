@@ -105,7 +105,16 @@ function agregarBotonLike(contenedorImagen, id, conteoInicial, scriptURL) {
     boton.querySelector('[data-rol="like-contador"]').textContent = conteo;
     marcarLocal(id, nuevoEstado);
 
-    const confirmado = await enviarLike(scriptURL, id, nuevoEstado ? 'like' : 'unlike');
+    // Neon primero (funciones incrementar_like / quitar_like en la
+    // base); si Neon no está configurado o no responde, cae al
+    // Apps Script de siempre. El conteo local ya se ve al instante.
+    let confirmado = null;
+    if (window.NeonArte) {
+      confirmado = await window.NeonArte.enviarLike(id, nuevoEstado);
+    }
+    if (confirmado == null) {
+      confirmado = await enviarLike(scriptURL, id, nuevoEstado ? 'like' : 'unlike');
+    }
     if (confirmado != null) {
       conteo = confirmado;
       boton.querySelector('[data-rol="like-contador"]').textContent = conteo;

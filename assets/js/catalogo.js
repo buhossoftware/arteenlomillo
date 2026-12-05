@@ -7,6 +7,21 @@
 
 const RUTA_DATOS = 'assets/data/productos.json';
 
+// Número de WhatsApp vigente (lo puede cambiar la dueña en Neon).
+// Empieza en null = el de productos.json; Neon lo actualiza en
+// segundo plano y el botón de pedido lo lee en el momento del clic.
+let whatsappActual = null;
+
+function actualizarEnlacesWhatsapp(numero) {
+  if (!numero) return;
+  whatsappActual = numero;
+  // El pie de página trae el número fijo en el HTML: actualízalo
+  // también para que el botón de contacto use el número vigente.
+  document.querySelectorAll('a[href^="https://wa.me/"]').forEach((enlace) => {
+    enlace.href = 'https://wa.me/' + numero;
+  });
+}
+
 /**
  * Dimensiones reales de las fotos de producto (verificadas en el repo).
  * Se usan para el width/height del <img> y evitar el salto de diseño
@@ -36,8 +51,13 @@ function rutaWebp(rutaJpg, ancho) {
  * 3 a partir de 960px (ver assets/css/style.css).
  */
 function imagenProductoHTML(producto) {
-  const [ancho, alto] = DIMENSIONES_IMAGEN[producto.imagen] || [1100, 1375];
   const alt = `${producto.nombre}, bordado artesanal en punto de lomillo, hecho a mano en Tabasco`;
+  // Fotos nuevas subidas a Neon Object Storage (URL externa) o sin
+  // versión WebP: imagen simple, sin derivar rutas que no existen.
+  if (!producto.imagen || !producto.imagen.endsWith('.jpg')) {
+    return `<img src="${producto.imagen}" alt="${alt}" loading="lazy" decoding="async" />`;
+  }
+  const [ancho, alto] = DIMENSIONES_IMAGEN[producto.imagen] || [1100, 1375];
   return `
     <picture>
       <source type="image/webp" srcset="${rutaWebp(producto.imagen, 370)} 370w, ${rutaWebp(producto.imagen, 740)} 740w" sizes="(max-width: 639px) 100vw, (max-width: 959px) 50vw, 370px" />
@@ -326,7 +346,7 @@ function crearTarjetaProducto(producto, numeroWhatsapp, likesScriptURL) {
     const nota = card.querySelector(`#${idNota}`).value.trim();
     const { resumen } = refrescarPrecio();
 
-    const url = construirEnlaceWhatsapp(numeroWhatsapp, {
+    const url = construirEnlaceWhatsapp(whatsappActual || numeroWhatsapp, {
       nombre: producto.nombre,
       detallePrecio: resumen,
       nota,
@@ -548,29 +568,117 @@ async function iniciarCatalogo() {
 
   window.dispatchEvent(new Event('catalogo:listo'));
 
-  // 2) En segundo plano, la hoja de cálculo y los likes: actualizan
-  // solo precio/disponibilidad/tarifa/likes en su lugar, sin
-  // re-renderizar las tarjetas ni recargar las imágenes. Si la hoja
-  // o el script tardan o fallan, el catálogo ya está visible con los
-  // datos locales (el respaldo de siempre).
-  try {
-    const [{ productos: preciosHoja, precioPorPuntada }, conteosLikes] = await Promise.all([
-      obtenerDatosDesdeHoja(datos.hojaCalculoCSV),
-      obtenerConteosDesdeScript(datos.likesScriptURL),
-    ]);
-    const tarifaHoja = precioPorPuntada ?? tarifaLocal;
-    productos.forEach((producto) => {
-      actualizarTarjetaConDatosExternos(
-        tarjetasPorId[producto.id],
-        producto,
-        preciosHoja[producto.id] || {},
-        tarifaHoja,
-        conteosLikes[producto.id] || 0
-      );
+  // 2) En segundo plano, primero Neon (si está configurado en
+  // neon-config.js) y si no, la hoja de cálculo + likes de siempre.
+  // En ambos casos solo se actualizan precio/disponibilidad/tarifa/
+  // likes en su lugar, sin re-renderizar las tarjetas ni recargar
+  // las imágenes. Si Neon y la hoja fallan, el catálogo ya está
+  // visible con los datos locales (el respaldo de siempre).
+  const actualizadoDesdeNeon = await actualizarDesdeNeon();
+  if (!actualizadoDesdeNeon) {
+    await actualizarDesdeHojaYLikes();
+  }
+
+  async function actualizarDesdeNeon() {
+    if (!window.NeonArte || !window.NeonArte.isConfigured()) return false;
+    const datosNeon = await window.NeonArte.cargarCatalogo();
+    if (!datosNeon || !datosNeon.productos.length) return false;
+
+    if (datosNeon.whatsapp) actualizarEnlacesWhatsapp(datosNeon.whatsapp);
+    const tarifaNeon = datosNeon.precioPorPuntada ?? tarifaLocal;
+    const idsNeon = new Set();
+
+    datosNeon.productos.forEach((productoNeon) => {
+      idsNeon.add(productoNeon.id);
+      const existente = productos.find((p) => p.id === productoNeon.id);
+      const card = tarjetasPorId[productoNeon.id];
+
+      if (existente && card) {
+        const estructuraCambio =
+          existente.tipoPrecio !== productoNeon.tipoPrecio ||
+          JSON.stringify(existente.tallas || []) !== JSON.stringify(productoNeon.tallas || []) ||
+          JSON.stringify(existente.puntadasDisponibles || []) !== JSON.stringify(productoNeon.puntadasDisponibles || []) ||
+          existente.exclusivo !== productoNeon.exclusivo;
+
+        if (estructuraCambio) {
+          // Cambió el tipo de precio o sus opciones: la tarjeta se
+          // reconstruye (el precio y los likes se vuelven a leer).
+          const nuevo = { ...productoNeon, precioPorPuntada: tarifaNeon };
+          const indice = productos.indexOf(existente);
+          productos[indice] = nuevo;
+          const nuevaCard = crearTarjetaProducto(nuevo, datosNeon.whatsapp || datos.whatsapp, datos.likesScriptURL);
+          card.replaceWith(nuevaCard);
+          tarjetasPorId[nuevo.id] = nuevaCard;
+          return;
+        }
+
+        actualizarTarjetaConDatosExternos(
+          card, existente,
+          datosNeon.overrides[productoNeon.id] || {},
+          tarifaNeon,
+          datosNeon.likes[productoNeon.id] || 0
+        );
+        // Cambios de texto/imagen hechos en el panel, en su lugar.
+        existente.nombre = productoNeon.nombre;
+        existente.descripcion = productoNeon.descripcion;
+        existente.categoria = productoNeon.categoria;
+        card.dataset.categoria = productoNeon.categoria;
+        const titulo = card.querySelector('.producto-card__nombre');
+        if (titulo) titulo.textContent = productoNeon.nombre;
+        const descripcion = card.querySelector('.producto-card__descripcion');
+        if (descripcion) descripcion.textContent = productoNeon.descripcion;
+        if (existente.imagen !== productoNeon.imagen) {
+          existente.imagen = productoNeon.imagen;
+          const contenedor = card.querySelector('.producto-card__imagen');
+          const botonLike = contenedor.querySelector('.boton-corazon');
+          contenedor.innerHTML = imagenProductoHTML(productoNeon);
+          if (botonLike) contenedor.appendChild(botonLike);
+        }
+        return;
+      }
+
+      // Pieza nueva creada en el panel: se agrega al final del grid.
+      const nuevo = { ...productoNeon, precioPorPuntada: tarifaNeon };
+      productos.push(nuevo);
+      const nuevaCard = crearTarjetaProducto(nuevo, datosNeon.whatsapp || datos.whatsapp, datos.likesScriptURL);
+      tarjetasPorId[nuevo.id] = nuevaCard;
+      grid.appendChild(nuevaCard);
     });
+
+    // Piezas eliminadas en el panel: se quitan. Solo se hace cuando
+    // Neon respondió con una lista completa y no vacía.
+    productos.slice().forEach((producto) => {
+      if (!idsNeon.has(producto.id)) {
+        tarjetasPorId[producto.id]?.remove();
+        delete tarjetasPorId[producto.id];
+        productos.splice(productos.indexOf(producto), 1);
+      }
+    });
+
     inyectarDatosEstructuradosProductos(productos);
-  } catch (error) {
-    console.error('No se pudieron actualizar los datos externos del catálogo:', error);
+    return true;
+  }
+
+  async function actualizarDesdeHojaYLikes() {
+    try {
+      const [{ productos: preciosHoja, precioPorPuntada }, conteosLikes] = await Promise.all([
+        obtenerDatosDesdeHoja(datos.hojaCalculoCSV),
+        obtenerConteosDesdeScript(datos.likesScriptURL),
+      ]);
+      const tarifaHoja = precioPorPuntada ?? tarifaLocal;
+      productos.forEach((producto) => {
+        actualizarTarjetaConDatosExternos(
+          tarjetasPorId[producto.id],
+          producto,
+          preciosHoja[producto.id] || {},
+          tarifaHoja,
+          conteosLikes[producto.id] || 0
+        );
+      });
+      inyectarDatosEstructuradosProductos(productos);
+    } catch (error) {
+      console.error('No se pudieron actualizar los datos externos del catálogo:', error);
+    }
   }
 }
 

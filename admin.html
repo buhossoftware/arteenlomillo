@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel de dueña — Arte en Lomillo</title>
+  <meta name="description" content="Panel de dueña de Arte en Lomillo: edita el catálogo, los precios y los ajustes del negocio." />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/x-icon" href="favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Playfair Display:ital@1&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <style>
+    /* Panel de dueña: reutiliza las variables del sitio (crema, vino, dorado). */
+    .admin { max-width: 760px; }
+    .admin__aviso {
+      background-color: var(--color-crema-oscuro);
+      border: 1px solid var(--color-dorado);
+      border-radius: 2px;
+      padding: 1rem 1.2rem;
+      font-size: var(--text-sm);
+      margin-bottom: var(--space-md);
+    }
+    .admin__aviso--error { border-color: var(--color-vino); background-color: #f7e8ec; }
+    .admin__aviso--ok { border-color: var(--color-oliva); background-color: #eef0e2; }
+    .admin__tarjeta {
+      background-color: var(--color-blanco);
+      border: 1px solid var(--color-crema-oscuro);
+      border-radius: 2px;
+      padding: 1.2rem;
+      margin-bottom: var(--space-md);
+    }
+    .admin__fila { display: flex; gap: 0.8rem; align-items: center; }
+    .admin__fila img { width: 72px; height: 90px; object-fit: cover; flex-shrink: 0; background-color: var(--color-crema-oscuro); }
+    .admin__fila-datos { flex-grow: 1; min-width: 0; }
+    .admin__fila-datos h3 { margin: 0; font-size: var(--text-base); }
+    .admin__fila-datos p { margin: 0.15rem 0; font-size: var(--text-sm); color: var(--color-oliva); }
+    .admin__acciones { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+    .boton--peligro { background-color: transparent; border-color: var(--color-vino); color: var(--color-vino); }
+    .boton--peligro:hover { background-color: var(--color-vino); color: var(--color-blanco); }
+    .boton--chico { padding: 0.55rem 1rem; font-size: var(--text-xs); }
+    .admin__campo-check { flex-direction: row !important; align-items: center; gap: 0.6rem; }
+    .admin__campo-check input { width: auto !important; accent-color: var(--color-vino); }
+    .admin__grid-2 { display: grid; gap: 0 1rem; }
+    @media (min-width: 640px) { .admin__grid-2 { grid-template-columns: 1fr 1fr; } }
+    .admin__vista-previa { max-width: 220px; margin-top: 0.5rem; border: 1px solid var(--color-crema-oscuro); }
+    .admin__sesion { font-size: var(--text-sm); color: var(--color-oliva); word-break: break-all; }
+    .admin__oculto { display: none !important; }
+    .admin input[type="text"], .admin input[type="email"], .admin input[type="password"],
+    .admin input[type="number"], .admin select, .admin textarea {
+      font-family: var(--font-body); font-size: var(--text-sm); padding: 0.7rem 0.6rem;
+      border: none; border-bottom: 1px solid var(--color-crema-oscuro);
+      background-color: transparent; color: var(--color-tinta); width: 100%;
+    }
+    .admin textarea { min-height: 5rem; resize: vertical; border: 1px solid var(--color-crema-oscuro); padding: 0.7rem; }
+    .admin label { font-size: var(--text-xs); letter-spacing: 0.04em; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="contenedor navbar__contenedor">
+      <a class="navbar__marca" href="index.html">Arte en <span class="acento-script">Lomillo</span></a>
+      <nav aria-label="Navegación principal">
+        <ul class="navbar__enlaces" style="display:flex">
+          <li><a href="index.html">Ver el sitio</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="seccion">
+    <div class="contenedor admin">
+      <p class="seccion__eyebrow">Panel de dueña</p>
+      <h1>Editar el catálogo</h1>
+      <p>Desde aquí cambias piezas, fotos, precios y ajustes, sin tocar
+        código. Los cambios se guardan en Neon y se ven en el sitio en
+        cuanto recargas la página.</p>
+
+      <div id="admin-estado" class="admin__aviso" role="status">Cargando…</div>
+
+      <!-- LOGIN -->
+      <section id="admin-login" class="admin__tarjeta" aria-label="Iniciar sesión">
+        <h2 style="margin-top:0">Iniciar sesión</h2>
+        <form id="form-login">
+          <div class="producto-card__campo">
+            <label for="login-correo">Correo</label>
+            <input type="email" id="login-correo" autocomplete="username" required />
+          </div>
+          <div class="producto-card__campo">
+            <label for="login-clave">Contraseña</label>
+            <input type="password" id="login-clave" autocomplete="current-password" required />
+          </div>
+          <p class="admin__acciones">
+            <button class="boton boton--primario" type="submit">Entrar</button>
+          </p>
+          <p id="login-error" class="admin__aviso admin__aviso--error admin__oculto" role="alert"></p>
+        </form>
+        <p class="admin__sesion">Tu sesión se guarda solo en esta pestaña del navegador. Si la cierras, vuelves a entrar con tu correo y contraseña.</p>
+      </section>
+
+      <!-- CREAR CUENTA DE DUEÑA (solo con ?setup=1) -->
+      <section id="admin-setup" class="admin__tarjeta admin__oculto" aria-label="Crear cuenta de dueña">
+        <h2 style="margin-top:0">Crear cuenta de dueña</h2>
+        <p>Usa esto <strong>una sola vez</strong>, con el correo de la dueña. Después de crearla, desactiva el registro público en Neon (ver <code>neon/README.md</code>, paso 2) para que nadie más pueda crearse una cuenta.</p>
+        <form id="form-setup">
+          <div class="producto-card__campo">
+            <label for="setup-correo">Correo de la dueña</label>
+            <input type="email" id="setup-correo" autocomplete="email" required />
+          </div>
+          <div class="producto-card__campo">
+            <label for="setup-clave">Contraseña (que ella elija)</label>
+            <input type="password" id="setup-clave" autocomplete="new-password" minlength="8" required />
+          </div>
+          <p class="admin__acciones">
+            <button class="boton boton--primario" type="submit">Crear cuenta</button>
+          </p>
+          <p id="setup-error" class="admin__aviso admin__aviso--error admin__oculto" role="alert"></p>
+          <p id="setup-ok" class="admin__aviso admin__aviso--ok admin__oculto"></p>
+        </form>
+      </section>
+
+      <!-- PANEL -->
+      <section id="admin-panel" class="admin__oculto" aria-label="Panel">
+        <div class="admin__tarjeta">
+          <p class="admin__sesion" id="admin-sesion"></p>
+          <p class="admin__acciones">
+            <button class="boton boton--secundario boton--chico" id="btn-salir" type="button">Salir</button>
+            <button class="boton boton--primario boton--chico" id="btn-nueva" type="button">+ Nueva pieza</button>
+          </p>
+        </div>
+
+        <div class="admin__tarjeta">
+          <h2 style="margin-top:0">Ajustes del negocio</h2>
+          <form id="form-ajustes">
+            <div class="admin__grid-2">
+              <div class="producto-card__campo">
+                <label for="ajuste-whatsapp">WhatsApp (sin +, ej. 5219933840634)</label>
+                <input type="text" id="ajuste-whatsapp" inputmode="numeric" required />
+              </div>
+              <div class="producto-card__campo">
+                <label for="ajuste-tarifa">Costo por puntada por metro (MXN)</label>
+                <input type="number" id="ajuste-tarifa" min="1" step="1" required />
+              </div>
+            </div>
+            <p class="admin__acciones">
+              <button class="boton boton--primario" type="submit">Guardar ajustes</button>
+            </p>
+          </form>
+        </div>
+
+        <h2>Piezas del catálogo</h2>
+        <div id="admin-lista"></div>
+      </section>
+
+      <!-- FORMULARIO CREAR / EDITAR -->
+      <section id="admin-formulario" class="admin__tarjeta admin__oculto" aria-label="Editar pieza">
+        <h2 style="margin-top:0" id="form-titulo">Editar pieza</h2>
+        <form id="form-pieza">
+          <input type="hidden" id="pieza-id" />
+          <input type="hidden" id="pieza-es-nueva" value="0" />
+          <div class="producto-card__campo">
+            <label for="pieza-nombre">Nombre *</label>
+            <input type="text" id="pieza-nombre" required />
+          </div>
+          <div class="producto-card__campo">
+            <label for="pieza-descripcion">Descripción</label>
+            <textarea id="pieza-descripcion"></textarea>
+          </div>
+          <div class="admin__grid-2">
+            <div class="producto-card__campo">
+              <label for="pieza-categoria">Categoría</label>
+              <select id="pieza-categoria">
+                <option value="blusas">Blusas bordadas</option>
+                <option value="conjuntos">Conjuntos</option>
+                <option value="hombres">Hombres</option>
+                <option value="tiras">Tiras bordadas</option>
+              </select>
+            </div>
+            <div class="producto-card__campo">
+              <label for="pieza-tipo">Tipo de precio</label>
+              <select id="pieza-tipo">
+                <option value="talla">Por talla</option>
+                <option value="fijo">Precio fijo</option>
+                <option value="puntada">Por puntada (por metro)</option>
+              </select>
+            </div>
+          </div>
+          <div class="admin__grid-2">
+            <div class="producto-card__campo">
+              <label for="pieza-tallas">Tallas (separadas por coma, ej. Chica, Mediana, Grande)</label>
+              <input type="text" id="pieza-tallas" placeholder="Chica, Mediana, Grande" />
+            </div>
+            <div class="producto-card__campo">
+              <label for="pieza-puntadas">Puntadas disponibles (ej. 5, 10, 23)</label>
+              <input type="text" id="pieza-puntadas" placeholder="23" />
+            </div>
+          </div>
+          <div id="pieza-precios-talla"></div>
+          <div class="admin__grid-2">
+            <div class="producto-card__campo">
+              <label for="pieza-precio">Precio fijo (MXN, solo si es precio fijo)</label>
+              <input type="number" id="pieza-precio" min="0" step="1" />
+            </div>
+            <div class="producto-card__campo">
+              <label for="pieza-unidad">Unidad (ej. conjunto; vacío = pieza)</label>
+              <input type="text" id="pieza-unidad" placeholder="pieza" />
+            </div>
+          </div>
+          <div class="producto-card__campo admin__campo-check">
+            <input type="checkbox" id="pieza-exclusivo" />
+            <label for="pieza-exclusivo">Diseño exclusivo</label>
+          </div>
+          <div class="producto-card__campo admin__campo-check">
+            <input type="checkbox" id="pieza-disponible" checked />
+            <label for="pieza-disponible">Disponible (si no, se muestra agotada)</label>
+          </div>
+          <div class="producto-card__campo">
+            <label for="pieza-imagen-existente">Foto actual (elige una del sitio)</label>
+            <select id="pieza-imagen-existente"></select>
+          </div>
+          <div class="producto-card__campo">
+            <label for="pieza-foto-nueva">O sube una foto nueva (JPG o PNG)</label>
+            <input type="file" id="pieza-foto-nueva" accept="image/jpeg,image/png,image/webp" />
+            <img id="pieza-vista-previa" class="admin__vista-previa admin__oculto" alt="Vista previa de la foto nueva" />
+            <p id="pieza-foto-aviso" class="admin__sesion"></p>
+          </div>
+          <p class="admin__acciones">
+            <button class="boton boton--primario" type="submit">Guardar pieza</button>
+            <button class="boton boton--secundario" type="button" id="btn-cancelar-form">Cancelar</button>
+            <button class="boton boton--peligro" type="button" id="btn-eliminar-form">Eliminar pieza</button>
+          </p>
+          <p id="form-error" class="admin__aviso admin__aviso--error admin__oculto" role="alert"></p>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer class="pie">
+    <div class="contenedor">
+      <p class="pie__marca">Arte en Lomillo</p>
+      <p class="pie__aviso">Panel de dueña · <a href="index.html">Volver al sitio</a></p>
+    </div>
+  </footer>
+
+  <script src="assets/js/neon-config.js"></script>
+  <script src="assets/js/neon-client.js"></script>
+  <script src="assets/js/admin.js"></script>
+</body>
+</html>
