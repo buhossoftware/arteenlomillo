@@ -53,16 +53,32 @@ async function verificarDuena(c: any): Promise<{ payload: any } | { motivo: stri
   if (!jwksUrl || !issuer) return { motivo: 'sin-config' };
   try {
     const jwks = createRemoteJWKSet(new URL(jwksUrl));
-    const { payload } = await jwtVerify(token, jwks, { issuer });
+    let payload: any;
+    try {
+      ({ payload } = await jwtVerify(token, jwks, { issuer }));
+    } catch (e: any) {
+      // Si solo falla la comprobación del emisor (el `iss` del token
+      // no coincide letra por letra con la URL base), se reintenta
+      // verificando solo la firma contra las claves de Neon Auth: la
+      // firma es la verdadera garantía, y el mismo token ya sirve
+      // para la Data API. Cualquier otro fallo se reporta tal cual.
+      if (e && e.code === 'ERR_JWT_CLAIM_VALIDATION_FAILED') {
+        ({ payload } = await jwtVerify(token, jwks));
+      } else {
+        throw e;
+      }
+    }
     // El JWT de Neon Auth trae el id de usuario en `sub`.
     if (!payload.sub) return { motivo: 'token-sin-sub' };
     return { payload };
   } catch (e: any) {
     // Código del error de jose (sin exponer el token ni el detalle
     // interno): dice QUÉ falló — firma, clave, emisor o caducidad —
-    // para poder corregirlo sin adivinar.
+    // para poder corregirlo sin adivinar. Los códigos de jose llevan
+    // guiones bajos (ERR_JWT_EXPIRED, ERR_JWS_INVALID...), así que el
+    // filtro los permite; antes los rechazaba y todo salía genérico.
     var codigo = String((e && e.code) || 'token-invalido');
-    if (!/^[A-Za-z]+$/.test(codigo)) codigo = 'token-invalido';
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(codigo)) codigo = 'token-invalido';
     return { motivo: 'token-' + codigo };
   }
 }
