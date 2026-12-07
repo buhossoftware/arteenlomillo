@@ -54,7 +54,7 @@ function imagenProductoHTML(producto) {
   const alt = `${producto.nombre}, bordado artesanal en punto de lomillo, hecho a mano en Tabasco`;
   // Fotos nuevas subidas a Neon Object Storage (URL externa) o sin
   // versión WebP: imagen simple, sin derivar rutas que no existen.
-  if (!producto.imagen || !producto.imagen.endsWith('.jpg')) {
+  if (!producto.imagen || !producto.imagen.endsWith('.jpg') || /^https?:\/\//.test(producto.imagen)) {
     return `<img src="${producto.imagen}" alt="${alt}" loading="lazy" decoding="async" />`;
   }
   const [ancho, alto] = DIMENSIONES_IMAGEN[producto.imagen] || [1100, 1375];

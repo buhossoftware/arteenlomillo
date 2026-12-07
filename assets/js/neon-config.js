@@ -28,6 +28,6 @@
 window.NEON_CONFIG = {
   dataApiUrl: 'https://ep-mute-star-bblclaj3.apirest.c-15.us-east-1.aws.neon.tech/neondb/rest/v1',
   authBaseUrl: 'https://ep-mute-star-bblclaj3.neonauth.c-15.us-east-1.aws.neon.tech/neondb/auth',
-  uploadsFunctionUrl: '',
-  imagenesBaseUrl: '',
+  uploadsFunctionUrl: 'https://br-red-cake-bbqqak65-presigneduploads.compute.c-15.us-east-1.aws.neon.tech/',
+  imagenesBaseUrl: 'https://br-red-cake-bbqqak65.storage.c-15.us-east-1.aws.neon.tech/imagenes',
 };

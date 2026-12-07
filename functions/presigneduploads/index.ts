@@ -1,0 +1,96 @@
+// Subida de fotos para el panel de dueña de Arte en Lomillo.
+// Adaptación de la plantilla presigned-uploads de Neon:
+//  - Bucket "imagenes" (creado en consola, public_read), no "uploads".
+//  - Auth con el JWT de Neon Auth (Better Auth) de la dueña, no con un
+//    token propio UPLOADS_FUNCTION_TOKEN: el panel envía
+//    Authorization: Bearer <JWT> y la Data API usa el mismo JWT.
+//  - CORS solo para https://arteenlomillo.com.
+//  - Contrato del panel (assets/js/neon-client.js, subirFoto):
+//    POST {uploadsFunctionUrl}/uploads {filename, contentType}
+//    -> 201 {url, key}; el panel hace PUT directo a url con el archivo
+//    y la URL pública final es imagenesBaseUrl + '/' + key.
+import { Hono } from 'hono';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { randomUUID } from 'node:crypto';
+
+const BUCKET = 'imagenes';
+const ALLOWED_ORIGIN = 'https://arteenlomillo.com';
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+const s3 = new S3Client({
+  region: process.env.AWS_REGION,
+  endpoint: process.env.AWS_ENDPOINT_URL_S3,
+  forcePathStyle: true,
+});
+
+const app = new Hono();
+
+function corsHeaders() {
+  return {
+    'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Max-Age': '86400',
+  };
+}
+
+app.use('*', async (c, next) => {
+  if (c.req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: corsHeaders() });
+  }
+  await next();
+  c.header('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+});
+
+async function verificarDuena(c: any) {
+  const auth = c.req.header('Authorization') || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  if (!token) return null;
+  const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
+  const issuer = process.env.NEON_AUTH_BASE_URL;
+  if (!jwksUrl || !issuer) return null;
+  try {
+    const jwks = createRemoteJWKSet(new URL(jwksUrl));
+    const { payload } = await jwtVerify(token, jwks, { issuer });
+    // El JWT de Neon Auth trae el id de usuario en `sub`.
+    if (!payload.sub) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function nombreSeguro(filename: string) {
+  const base = String(filename || 'foto.jpg').split(/[\\/]/).pop() || 'foto.jpg';
+  return base.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100) || 'foto.jpg';
+}
+
+app.get('/', (c) => c.json({ routes: ['POST /uploads'], bucket: BUCKET }));
+
+app.post('/uploads', async (c) => {
+  const duena = await verificarDuena(c);
+  if (!duena) return c.json({ error: 'No autorizado' }, 401);
+
+  let body: any;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Cuerpo inválido' }, 400);
+  }
+  const filename = nombreSeguro(body?.filename);
+  const contentType = String(body?.contentType || '');
+  if (!ALLOWED_TYPES.includes(contentType)) {
+    return c.json({ error: 'Solo se aceptan fotos JPG, PNG o WebP' }, 400);
+  }
+  const key = `${randomUUID()}-${filename}`;
+  const url = await getSignedUrl(
+    s3,
+    new PutObjectCommand({ Bucket: BUCKET, Key: key, ContentType: contentType }),
+    { expiresIn: 300 },
+  );
+  return c.json({ url, key }, 201);
+});
+
+export default app;
