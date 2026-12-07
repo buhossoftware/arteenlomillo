@@ -329,7 +329,10 @@
       return;
     }
 
-    mostrarEstado('Neon configurado. Inicia sesión con tu correo de dueña.');
+    // Sin anuncio: el panel ya se explica solo con el formulario de
+    // inicio de sesión. El aviso solo se usa para errores y avisos
+    // de carga/guardado.
+    mostrarEstado(null);
 
     $('form-login').addEventListener('submit', async function (evento) {
       evento.preventDefault();
