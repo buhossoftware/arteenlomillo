@@ -286,9 +286,12 @@
       var subida = await window.NeonArte.subirFoto(fotoNueva);
       if (subida.url) {
         pieza.imagen = subida.url;
-      } else {
+      } else if (subida.reason === 'sin-config') {
         pieza.imagen = 'assets/img/productos/' + subida.filename;
         $('pieza-foto-aviso').textContent = 'La Function de subida no está configurada: guarda la pieza y sube el archivo "' + subida.filename + '" (JPG y sus WebP -370/-740) a assets/img/productos/ en GitHub. Ver neon/README.md, paso 4.';
+      } else {
+        mostrarError('form-error', 'No se pudo subir la foto (motivo: ' + (subida.reason || 'desconocido') + '). Vuelve a entrar al panel e inténtalo de nuevo; si sigue, avísale a Tony.');
+        return;
       }
     }
 
@@ -296,7 +299,8 @@
       ? await window.NeonArte.crearProducto(pieza)
       : await window.NeonArte.guardarProducto(pieza);
     if (!guardado) {
-      mostrarError('form-error', 'No se pudo guardar en Neon. Revisa que la Data API y las tablas existan y que tu cuenta sea la dueña (ajustes.owner_user_id).');
+      var detalle = window.NeonArte.getLastError && window.NeonArte.getLastError();
+      mostrarError('form-error', 'No se pudo guardar en Neon' + (detalle ? ' (error ' + detalle.status + ')' : '') + '. Revisa que la Data API y las tablas existan y que tu cuenta sea la dueña (ajustes.owner_user_id).');
       return;
     }
     $('admin-formulario').classList.add('admin__oculto');

@@ -70,11 +70,23 @@
 
   // --- Data API (PostgREST) -------------------------------------------------
 
+  // Último error de la Data API, para que el panel lo muestre en vez de
+  // un mensaje genérico: { status, body } o null si la última llamada
+  // fue bien. status 0 = la Data API no respondió (red/CORS).
+  var ultimoError = null;
+  function getLastError() { return ultimoError; }
+
   async function rest(tabla, consulta, opciones) {
     if (!isConfigured()) return null;
+    var metodo = (opciones && opciones.method) || 'GET';
+    // El JWT dura ~15 min: antes de escribir se refresca desde la
+    // cookie de sesión, para no guardar con un token ya vencido.
+    if (metodo !== 'GET' && getUser() && typeof refrescarTokenJwt === 'function') {
+      await refrescarTokenJwt();
+    }
     var url = dataApiUrl() + '/' + tabla + (consulta || '');
     var init = {
-      method: (opciones && opciones.method) || 'GET',
+      method: metodo,
       headers: authHeaders((opciones && opciones.headers) || {}),
     };
     if (opciones && opciones.body !== undefined) init.body = JSON.stringify(opciones.body);
@@ -83,14 +95,17 @@
       respuesta = await fetch(url, init);
     } catch (error) {
       console.error('Neon Data API no responde:', error);
+      ultimoError = { status: 0, body: 'sin respuesta' };
       return null;
     }
     if (!respuesta.ok) {
       var texto = '';
       try { texto = await respuesta.text(); } catch (e) { /* sin cuerpo */ }
       console.error('Neon Data API ' + respuesta.status + ' en ' + tabla + ':', texto);
+      ultimoError = { status: respuesta.status, body: (texto || '').slice(0, 200) };
       return null;
     }
+    ultimoError = null;
     if (respuesta.status === 204) return true;
     try { return await respuesta.json(); }
     catch (e) { return true; }
@@ -393,8 +408,15 @@
 
   async function subirFoto(archivo) {
     var functionUrl = (config.uploadsFunctionUrl || '').replace(/\/+$/, '');
+    // reason distingue la causa real: antes cualquier fallo caía en el
+    // mismo aviso de "Function no configurada" y no se sabía qué pasó.
+    if (!functionUrl) return { needsManualUpload: true, filename: archivo.name, reason: 'sin-config' };
     var token = getToken();
-    if (!functionUrl || !token) return { needsManualUpload: true, filename: archivo.name };
+    if (!token && getUser() && typeof refrescarTokenJwt === 'function') {
+      await refrescarTokenJwt();
+      token = getToken();
+    }
+    if (!token) return { needsManualUpload: true, filename: archivo.name, reason: 'sin-sesion' };
     var respuesta;
     try {
       respuesta = await fetch(functionUrl + '/uploads', {
@@ -404,13 +426,13 @@
       });
     } catch (error) {
       console.error('Function de subida no responde:', error);
-      return { needsManualUpload: true, filename: archivo.name };
+      return { needsManualUpload: true, filename: archivo.name, reason: 'sin-respuesta' };
     }
-    if (!respuesta.ok) return { needsManualUpload: true, filename: archivo.name };
+    if (!respuesta.ok) return { needsManualUpload: true, filename: archivo.name, reason: 'http-' + respuesta.status };
     var datos = await respuesta.json();
-    if (!datos || !datos.url || !datos.key) return { needsManualUpload: true, filename: archivo.name };
+    if (!datos || !datos.url || !datos.key) return { needsManualUpload: true, filename: archivo.name, reason: 'respuesta-vacia' };
     var subida = await fetch(datos.url, { method: 'PUT', headers: { 'Content-Type': archivo.type || 'image/jpeg' }, body: archivo });
-    if (!subida.ok) return { needsManualUpload: true, filename: archivo.name };
+    if (!subida.ok) return { needsManualUpload: true, filename: archivo.name, reason: 'put-' + subida.status };
     var base = (config.imagenesBaseUrl || '').replace(/\/+$/, '');
     return { url: base ? base + '/' + datos.key : datos.key, key: datos.key };
   }
@@ -421,6 +443,7 @@
     isAuthConfigured: isAuthConfigured,
     getToken: getToken,
     getUser: getUser,
+    getLastError: getLastError,
     cargarCatalogo: cargarCatalogo,
     crearProducto: crearProducto,
     guardarProducto: guardarProducto,
