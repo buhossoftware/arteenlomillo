@@ -58,8 +58,12 @@ async function verificarDuena(c: any): Promise<{ payload: any } | { motivo: stri
     if (!payload.sub) return { motivo: 'token-sin-sub' };
     return { payload };
   } catch (e: any) {
-    // Motivo genérico sin exponer el token ni el detalle interno.
-    return { motivo: 'token-invalido' };
+    // Código del error de jose (sin exponer el token ni el detalle
+    // interno): dice QUÉ falló — firma, clave, emisor o caducidad —
+    // para poder corregirlo sin adivinar.
+    var codigo = String((e && e.code) || 'token-invalido');
+    if (!/^[A-Za-z]+$/.test(codigo)) codigo = 'token-invalido';
+    return { motivo: 'token-' + codigo };
   }
 }
 
