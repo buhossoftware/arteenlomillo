@@ -301,20 +301,50 @@
     return datos;
   }
 
+  // Neon Auth (Managed Better Auth) usa las rutas DIRECTAS bajo la
+  // Auth Base URL, SIN el prefijo /api/auth: /sign-in/email,
+  // /sign-up/email, /sign-out, /get-session y /token. El prefijo
+  // /api/auth/... daba Error 404 en vivo (7 dic 2026) y por eso no
+  // se podía crear ni entrar a la cuenta de dueña.
+  // El JWT para la Data API se obtiene con GET /token (con la
+  // cookie de sesión); el sign-in solo no siempre lo trae.
+  async function obtenerTokenJwt() {
+    if (!isAuthConfigured()) return null;
+    try {
+      var respuesta = await fetch(authBaseUrl() + '/token', {
+        method: 'GET',
+        credentials: 'include',
+      });
+      if (!respuesta.ok) return null;
+      var texto = await respuesta.text();
+      if (!texto) return null;
+      try {
+        var datos = JSON.parse(texto);
+        return datos.token || datos.jwt || (typeof datos === 'string' ? datos : null);
+      } catch (e) {
+        return texto;
+      }
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function signIn(email, password) {
-    var datos = await llamarAuth('/api/auth/sign-in/email', { email: email, password: password });
+    var datos = await llamarAuth('/sign-in/email', { email: email, password: password });
     if (!datos || datos.error) return datos;
     // Better Auth devuelve el token de sesión en la respuesta (además
     // de la cookie). El id de usuario es datos.user.id.
     var token = datos.token || (datos.session && datos.session.token) || null;
+    if (!token) token = await obtenerTokenJwt();
     setToken(token, datos.user || null);
     return datos;
   }
 
   async function signUp(email, password, name) {
-    var datos = await llamarAuth('/api/auth/sign-up/email', { email: email, password: password, name: name || email });
+    var datos = await llamarAuth('/sign-up/email', { email: email, password: password, name: name || email });
     if (!datos || datos.error) return datos;
     var token = datos.token || (datos.session && datos.session.token) || null;
+    if (!token) token = await obtenerTokenJwt();
     setToken(token, datos.user || null);
     return datos;
   }
@@ -322,7 +352,7 @@
   async function signOut() {
     if (isAuthConfigured() && getToken()) {
       try {
-        await fetch(authBaseUrl() + '/api/auth/sign-out', {
+        await fetch(authBaseUrl() + '/sign-out', {
           method: 'POST',
           headers: authHeaders(),
           credentials: 'include',
