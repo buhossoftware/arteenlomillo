@@ -428,7 +428,11 @@
       console.error('Function de subida no responde:', error);
       return { needsManualUpload: true, filename: archivo.name, reason: 'sin-respuesta' };
     }
-    if (!respuesta.ok) return { needsManualUpload: true, filename: archivo.name, reason: 'http-' + respuesta.status };
+    if (!respuesta.ok) {
+      var motivoFn = '';
+      try { var cuerpoErr = await respuesta.json(); if (cuerpoErr && cuerpoErr.motivo) motivoFn = ':' + cuerpoErr.motivo; } catch (e) { /* sin cuerpo */ }
+      return { needsManualUpload: true, filename: archivo.name, reason: 'http-' + respuesta.status + motivoFn };
+    }
     var datos = await respuesta.json();
     if (!datos || !datos.url || !datos.key) return { needsManualUpload: true, filename: archivo.name, reason: 'respuesta-vacia' };
     var subida = await fetch(datos.url, { method: 'PUT', headers: { 'Content-Type': archivo.type || 'image/jpeg' }, body: archivo });

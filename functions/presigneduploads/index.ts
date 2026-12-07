@@ -44,21 +44,22 @@ app.use('*', async (c, next) => {
   c.header('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
 });
 
-async function verificarDuena(c: any) {
+async function verificarDuena(c: any): Promise<{ payload: any } | { motivo: string }> {
   const auth = c.req.header('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-  if (!token) return null;
+  if (!token) return { motivo: 'sin-token' };
   const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
   const issuer = process.env.NEON_AUTH_BASE_URL;
-  if (!jwksUrl || !issuer) return null;
+  if (!jwksUrl || !issuer) return { motivo: 'sin-config' };
   try {
     const jwks = createRemoteJWKSet(new URL(jwksUrl));
     const { payload } = await jwtVerify(token, jwks, { issuer });
     // El JWT de Neon Auth trae el id de usuario en `sub`.
-    if (!payload.sub) return null;
-    return payload;
-  } catch {
-    return null;
+    if (!payload.sub) return { motivo: 'token-sin-sub' };
+    return { payload };
+  } catch (e: any) {
+    // Motivo genérico sin exponer el token ni el detalle interno.
+    return { motivo: 'token-invalido' };
   }
 }
 
@@ -71,7 +72,7 @@ app.get('/', (c) => c.json({ routes: ['POST /uploads'], bucket: BUCKET }));
 
 app.post('/uploads', async (c) => {
   const duena = await verificarDuena(c);
-  if (!duena) return c.json({ error: 'No autorizado' }, 401);
+  if (!('payload' in duena)) return c.json({ error: 'No autorizado', motivo: duena.motivo }, 401);
 
   let body: any;
   try {
