@@ -37,6 +37,9 @@
 
   function mostrarEstado(texto, tipo) {
     var el = $('admin-estado');
+    // Sin texto, el recuadro se oculta: antes quedaba un rectángulo
+    // vacío en el panel aunque no hubiera nada que avisar.
+    if (!texto) { el.textContent = ''; el.classList.add('admin__oculto'); return; }
     el.textContent = texto;
     el.className = 'admin__aviso' + (tipo === 'error' ? ' admin__aviso--error' : tipo === 'ok' ? ' admin__aviso--ok' : '');
   }
