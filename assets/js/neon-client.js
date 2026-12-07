@@ -329,13 +329,27 @@
     }
   }
 
+  // Refresca el JWT de la Data API desde la cookie de sesión
+  // (GET /token). Se llama al entrar y al recargar con sesión, porque
+  // el JWT dura ~15 min y el token de sesión que devuelve el sign-in
+  // NO es un JWT: la Data API lo rechaza y el panel no carga nada.
+  async function refrescarTokenJwt() {
+    if (!getUser()) return false;
+    var jwt = await obtenerTokenJwt();
+    if (!jwt) return false;
+    setToken(jwt, getUser());
+    return true;
+  }
+
   async function signIn(email, password) {
     var datos = await llamarAuth('/sign-in/email', { email: email, password: password });
     if (!datos || datos.error) return datos;
-    // Better Auth devuelve el token de sesión en la respuesta (además
-    // de la cookie). El id de usuario es datos.user.id.
-    var token = datos.token || (datos.session && datos.session.token) || null;
-    if (!token) token = await obtenerTokenJwt();
+    // Better Auth devuelve un token de sesión OPACO en la respuesta
+    // (además de la cookie). El id de usuario es datos.user.id.
+    // La Data API solo acepta el JWT firmado, que se obtiene con
+    // GET /token desde la sesión: ese es el que hay que guardar.
+    var token = await obtenerTokenJwt();
+    if (!token) token = datos.token || (datos.session && datos.session.token) || null;
     setToken(token, datos.user || null);
     return datos;
   }
@@ -343,8 +357,8 @@
   async function signUp(email, password, name) {
     var datos = await llamarAuth('/sign-up/email', { email: email, password: password, name: name || email });
     if (!datos || datos.error) return datos;
-    var token = datos.token || (datos.session && datos.session.token) || null;
-    if (!token) token = await obtenerTokenJwt();
+    var token = await obtenerTokenJwt();
+    if (!token) token = datos.token || (datos.session && datos.session.token) || null;
     setToken(token, datos.user || null);
     return datos;
   }
@@ -414,6 +428,7 @@
     guardarPreciosTalla: guardarPreciosTalla,
     guardarAjuste: guardarAjuste,
     enviarLike: enviarLike,
+    refrescarTokenJwt: refrescarTokenJwt,
     signIn: signIn,
     signUp: signUp,
     signOut: signOut,

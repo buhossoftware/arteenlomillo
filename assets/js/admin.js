@@ -138,6 +138,9 @@
       ' — copia este ID si todavía no está en ajustes.owner_user_id (ver neon/README.md, paso 5).';
     $('admin-login').classList.add('admin__oculto');
     $('admin-panel').classList.remove('admin__oculto');
+    // Al recargar, el JWT guardado puede estar vencido (~15 min):
+    // se refresca desde la cookie de sesión antes de pedir el catálogo.
+    if (window.NeonArte.refrescarTokenJwt) await window.NeonArte.refrescarTokenJwt();
     await cargarDatosNeon();
   }
 
